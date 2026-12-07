@@ -1,0 +1,50 @@
+{
+  "args": {
+    "data": "dataset",
+    "folds": "0,1,2,3,4",
+    "backbone": "convnext_tiny",
+    "head": "anchors",
+    "anchors": 48,
+    "sigma": 20.0,
+    "dist_w": 0.02,
+    "aug": "strong",
+    "epochs": 30,
+    "bs": 32,
+    "lr": 0.0001,
+    "head_lr_mult": 10.0,
+    "wd": 0.05,
+    "seed": 0,
+    "tag": "H_convnext_anchor_strong_RANDOMSPLIT",
+    "save": null,
+    "robust": false,
+    "workers": 4,
+    "split": "random"
+  },
+  "per_fold": {
+    "0": {
+      "mean_m": 18.014702183179224,
+      "median_m": 12.967015045681052
+    },
+    "1": {
+      "mean_m": 16.16713602358885,
+      "median_m": 12.477198701486085
+    },
+    "2": {
+      "mean_m": 14.459583102390202,
+      "median_m": 11.079097654514358
+    },
+    "3": {
+      "mean_m": 12.871382044818594,
+      "median_m": 10.09436689135256
+    },
+    "4": {
+      "mean_m": 15.239729135921356,
+      "median_m": 13.14314294781768
+    }
+  },
+  "mean_m": 15.354190568840554,
+  "median_m": 11.78550239565365,
+  "p90_m": 27.362434519884225,
+  "n": 703,
+  "minutes": 10.8
+}

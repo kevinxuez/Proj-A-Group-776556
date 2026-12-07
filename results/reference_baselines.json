@@ -1,0 +1,14 @@
+{
+  "mean_predictor": {
+    "mean_m": 86.05948388183933,
+    "median_m": 85.99413665253314
+  },
+  "course_baseline_as_leaderboard_sideways": {
+    "mean_m": 96.33264094899629,
+    "median_m": 82.08227210984045
+  },
+  "course_baseline_upright": {
+    "mean_m": 94.48152795935671,
+    "median_m": 89.2644852902794
+  }
+}

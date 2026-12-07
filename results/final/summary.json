@@ -1,0 +1,25 @@
+{
+  "args": {
+    "data": "dataset",
+    "folds": "all",
+    "backbone": "convnext_tiny",
+    "head": "anchors",
+    "anchors": 48,
+    "sigma": 20.0,
+    "dist_w": 0.02,
+    "aug": "strong",
+    "epochs": 30,
+    "bs": 32,
+    "lr": 0.0001,
+    "head_lr_mult": 10.0,
+    "wd": 0.05,
+    "seed": 0,
+    "tag": "final",
+    "save": "submission/model.pth",
+    "robust": false,
+    "workers": 4,
+    "half": true,
+    "split": "grouped"
+  },
+  "minutes": 2.7
+}

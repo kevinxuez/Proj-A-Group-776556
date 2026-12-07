@@ -1,0 +1,13 @@
+# photos live on Hugging Face (see README); only metadata.csv is versioned
+dataset/images/
+dataset/cache_*.pt
+# local environment / caches
+env/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+results/smoke/
+# report build artifacts
+report/*.aux
+report/*.log
+report/*.out
