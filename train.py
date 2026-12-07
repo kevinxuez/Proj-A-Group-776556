@@ -252,7 +252,12 @@ def main():
     ap.add_argument("--half", action="store_true", help="save the final state dict in float16")
     ap.add_argument("--split", default="grouped", choices=["grouped", "random"],
                     help="grouped = metadata folds (default); random = photo-level split, for the leakage study")
+    ap.add_argument("--train-frac", type=float, default=1.0,
+                    help="learning curve: keep this random fraction of each fold's training photos "
+                         "(epochs are scaled by 1/frac so every run takes the same number of steps)")
     args = ap.parse_args()
+    if args.train_frac < 1.0:
+        args.epochs = int(round(args.epochs / args.train_frac))
 
     random.seed(args.seed)
     np.random.seed(args.seed)
@@ -285,6 +290,9 @@ def main():
         for f in [int(x) for x in args.folds.split(",")]:
             val_idx = np.where(meta.fold.to_numpy() == f)[0]
             train_idx = np.where(meta.fold.to_numpy() != f)[0]
+            if args.train_frac < 1.0:
+                rng = np.random.default_rng(args.seed + f)
+                train_idx = np.sort(rng.choice(train_idx, int(round(args.train_frac * len(train_idx))), replace=False))
             print(f"fold {f}: train {len(train_idx)}  val {len(val_idx)}", flush=True)
             net, test_tf = train_one(args, images, latlon, train_idx, val_idx, device)
             oof[val_idx] = predict(net, images, val_idx, test_tf, device)

@@ -1,238 +1,364 @@
 \documentclass[10pt]{article}
-\usepackage[margin=0.9in]{geometry}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amsthm,amssymb}
+\usepackage{mathtools,bbm}
 \usepackage{graphicx}
-\usepackage{booktabs}
-\usepackage{amsmath}
-\usepackage{hyperref}
+\usepackage{subcaption}
+\usepackage{algorithmicx}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage[colorlinks,linkcolor=blue]{hyperref}
+\usepackage[noabbrev]{cleveref}
+\usepackage{courier}
 \usepackage{enumitem}
-\usepackage{caption}
+\usepackage[parfill]{parskip}
+\usepackage{multicol}
+\usepackage{listings}
+\usepackage{color}
 \usepackage{xcolor}
-\captionsetup{font=small}
-\setlist{itemsep=1pt,topsep=2pt}
-\setlength{\parskip}{3pt}
-\setlength{\parindent}{0pt}
+\usepackage{booktabs}
+\usepackage{caption}
+\captionsetup{font=small,skip=4pt}
+\graphicspath{{../figures/}}
+\hypersetup{urlcolor=blue!50!black,citecolor=blue!50!black}
 \newcommand{\todo}[1]{\textcolor{red}{[#1]}}
+\usepackage{xspace}
+\newcommand{\m}{\,m\xspace}
 
-\title{Image2GPS on Penn's Campus: Anchor-Based Geolocation from 703 Phone Photos\\
-\large CIS 4190/5190 Fall 2026 Final Project --- Group 776556}
-\author{\todo{Member 1}, \todo{Member 2}, \todo{Member 3}}
-\date{December 2026}
+\setlist[itemize]{itemsep=.01cm, topsep=.01cm}
+\setlist[enumerate]{itemsep=.01cm, topsep=.01cm}
+
+\oddsidemargin 0in
+\evensidemargin 0in
+\textwidth 6.5in
+\topmargin -0.5in
+\textheight 9.0in
+\setlength{\parskip}{4pt}
+
+\newcommand{\head}[4]{
+\thispagestyle{plain}
+\newpage
+\setcounter{page}{1}
+\noindent
+\begin{center}
+\framebox{ \vbox{ \hbox to 6.28in
+{CIS 4190/5190: Applied Machine Learning \hfill #1}
+\vspace{4mm}
+\hbox to 6.28in
+{\hfill\large\bf\mbox{#2}\hfill}
+\vspace{4mm}
+\hbox to 6.28in
+{{\it #3 \hfill #4}}
+}}
+\end{center}
+}
 
 \begin{document}
-\maketitle
-\vspace{-1.5em}
+\head{Fall 2026}{Image2GPS: Anchor-Based Campus Geolocation from 703 Phone Photos}{Team Members: Kevin Xue, Jack Ke, Ryan Tanenholz}{Project: Img2GPS}
 
-\begin{center}\small
-Code: \url{https://github.com/kevinxuez/Proj-A-Group-776556} \quad
-Dataset: \todo{HF dataset URL} \quad
-Leaderboard alias: \todo{alias}
-\end{center}
+\vspace{2pt}
+{\centering\small
+\textbf{Group ID:} 776556 \qquad \textbf{Leaderboard alias:} Machine Learning Gimmicks \qquad \textbf{Leaderboard score:} 38.29\,m\par
+\vspace{2pt}
+\textbf{Code:} \url{https://github.com/kevinxuez/Proj-A-Group-776556} \qquad \textbf{Dataset:} \todo{Hugging Face dataset URL}\par}
+\vspace{-4pt}
 
 %==========================================================
 \section{Introduction}
-Image2GPS asks for the latitude and longitude where a photo was taken, inside
-a roughly $300 \times 230$\,m block of Penn's campus (33rd \& Walnut to 34th \&
-Spruce). The leaderboard scores the mean Haversine distance on 120 hidden
-photos; the course baseline (ResNet-18 regression) scores 63.41\,m.
-Our final model reaches 34.4\,m mean (27.7\,m median) error on locations it
-never saw during training.
-We collected our own 703-photo dataset, found and fixed an image-orientation
-bug that the baseline pipeline has, and built an anchor-based ConvNeXt model
-evaluated with location-grouped cross-validation. Our exploratory component
-measures how the model degrades under simulated distribution shift
-(dusk, night, blur, tilt, fog, occlusion) and how much targeted augmentation helps.
-
-%==========================================================
-\section{Data Collection and Curation}
-\textbf{Protocol.} One team member walked the test region's walkways on
-December 6, 2026 (3--5\,PM, overcast) with an iPhone 15 Pro Max, main
-1$\times$ lens, phone upright, no zoom, Location Services on for the camera.
-Following the course protocol, at each spot we stood still and took several
-views while rotating. Table~\ref{tab:data} summarizes the result; Figure~\ref{fig:coverage}
-shows coverage.
-
-\begin{table}[h]\centering\small
-\begin{tabular}{ll}\toprule
-Photos & 703 (no duplicates by file hash) \\
-Distinct spots / location groups & $\approx$400 / 41 (groups of photos within 25\,m) \\
-GPS labels & 685 from EXIF, 17 interpolated, 1 estimated \\
-Phone-reported GPS accuracy & median 14\,m; 16 photos worse than 20\,m \\
-Conditions & one afternoon, overcast, late autumn \\\bottomrule
-\end{tabular}
-\caption{Our dataset (\todo{HF link}).}\label{tab:data}
-\end{table}
-
-\textbf{Curation.} We parsed EXIF for GPS, accuracy, compass heading and
-capture time (\texttt{data/build\_dataset.py}).
+Image2GPS predicts where a photo was taken inside the $300\times230$\m
+rectangle of Penn's campus from 33rd \& Walnut to 34th \& Spruce. The metric is the
+mean Haversine distance on 120 hidden walkway photos that deliberately include
+distribution shifts; inference runs on CPU within 7 minutes. The course baseline,
+a ResNet-18 regressor trained for two epochs, scores 63.41\m. Our highlights:
 \begin{itemize}
-\item \textbf{Orientation.} Every iPhone JPEG, ours and the course's starter
-photos alike, is stored sideways ($5712 \times 4284$) with an EXIF orientation
-tag. The baseline's \texttt{Image.open} ignores the tag, so the baseline trains
-and predicts on images rotated $90^\circ$. We rotate every image upright
-(\texttt{ImageOps.exif\_transpose}) both when building the dataset and in our
-leaderboard \texttt{preprocess.py}.
-\item \textbf{Missing GPS.} 17 consecutive photos (IMG\_7462--7478) carry no
-GPS block at all: the phone had no location fix for about one minute after the
-camera was reopened. Their neighbours in time (IMG\_7461, IMG\_7479) are 26\,m
-apart, so we interpolated linearly in capture time (expected error 10--15\,m,
-similar to GPS noise) and flagged them \texttt{gps\_source=interpolated}.
-\item \textbf{Out-of-region fix.} The walk's first photo was tagged 45\,m west of
-34th Street before GPS settled; we assigned the next photo's location and
-flagged it \texttt{estimated}.
-\item \textbf{Storage.} Upright images, long side 1024\,px, orientation tag removed.
+\item \textbf{Data.} 703 curated GPS-labelled photos; 17 missing labels
+recovered by time interpolation; and an \emph{orientation bug} in the course
+pipeline (it ignores the EXIF tag, so it trains and predicts on sideways images).
+\item \textbf{Validation.} \emph{Location-grouped} 5-fold CV; a random split
+would overstate accuracy by more than $2\times$ (15.4 vs.\ 34.4\m).
+\item \textbf{Model.} A fine-tuned ConvNeXt-Tiny with a \emph{location-anchor
+head}: a distribution over 48 learned campus anchors whose expected location avoids
+the ``regression to the mean'' of coordinate regression.
+\item \textbf{Results.} 34.4\m mean (27.7\m median) on held-out locations
+versus 86.1\m for the constant predictor; \textbf{38.29\m} on the hidden leaderboard
+(a 40\% reduction from 63.41\m) at 34.5\,ms per image on CPU.
+\item \textbf{Exploration.} Under eight simulated shifts, physically motivated
+augmentation (including synthetic night) cuts night and blur error by about 30\%
+without hurting clean accuracy; a data-scaling study shows that error is driven by
+data and spatial coverage rather than model capacity.
 \end{itemize}
 
-\textbf{Splits.} Photos of one spot are near-duplicates, so a random split
-leaks location identity between training and validation. We grouped photos
-by complete linkage (every pair in a group within 25\,m; 41 groups) and
-assigned whole groups to five folds of 140--141 photos. All numbers below are
-on held-out \emph{locations}.
-
-\begin{figure}[h]\centering
-\includegraphics[width=0.48\linewidth]{../figures/coverage_map.png}\hfill
-\includegraphics[width=0.48\linewidth]{../figures/error_map.png}
-\caption{Left: photo locations by cross-validation fold; circled points have
-estimated GPS. Right: held-out error of our final configuration at each photo.}
-\label{fig:coverage}
-\end{figure}
-
 %==========================================================
-\section{Model Design}
-\textbf{Starting point.} Evaluated on our photos, the course baseline checkpoint
-scores 96.3\,m, worse than always predicting the mean training location
-(86.1\,m): two epochs of ResNet-18 regression on sideways images barely
-learn the task. Retraining the same ResNet-18 on upright images for 30 epochs
-already reaches 56.4\,m (Table~\ref{tab:ablation}).
+\section{Core Components}
+\subsection{Data Collection and Dataset}
+\textbf{Protocol and considerations.} The test set contains only walkway
+photos, so we sampled the walkways of the region rather than its whole area.
+Ryan walked every walkway on Dec.~6, 2026 (3--5\,PM, overcast) with
+an iPhone 15 Pro Max. Following \S3.3.1 of the handout, we used the main
+$1\times$ lens with no zoom, held the phone upright, and enabled Location
+Services for the camera. We verified that a first test photo carried GPS EXIF
+before collecting the rest (\S3.3.2). At each spot we stood still and rotated
+through several viewpoints, because a hidden test photo may face any direction
+from a given point and the model must learn every view of a place. Fixing
+camera, lens and posture removes nuisance variation, at the cost that all photos
+share one lighting condition, season and device. We treat this as a known
+\emph{covariate-shift} risk and address it in the model (\S2.2) and the
+exploratory study (\S3).
 
-\textbf{Backbone.} We fine-tune ImageNet-pretrained torchvision backbones end to
-end (only torchvision~\cite{tv} is available at evaluation time). ConvNeXt-Tiny~\cite{convnext}
-(28M parameters) gave the best accuracy for its CPU cost.
+\textbf{Curation and cleaning} (\texttt{data/build\_dataset.py}, which rebuilds
+the dataset deterministically from the raw photos):
+\begin{itemize}
+\item \textbf{Label extraction.} We parse EXIF GPS (degrees/minutes/seconds with
+hemisphere signs to decimal degrees) plus the phone's accuracy estimate, compass
+heading and capture time, so the label quality of every photo is auditable.
+\item \textbf{Orientation.} iPhone JPEGs, including the course's starter photos,
+store a $5712\times4284$ landscape pixel array plus an EXIF flag meaning
+``rotate $90^\circ$ for display''. \texttt{PIL.Image.open} ignores the flag, so
+the baseline sees every scene sideways, which also conflicts with its upright
+ImageNet pretraining. We apply \texttt{ImageOps.exif\_transpose} both when
+building the dataset and inside our submitted \texttt{preprocess.py}, so the
+training and serving pipelines produce identical tensors (no train/serve skew).
+\item \textbf{Missing labels.} 17 consecutive photos (IMG\_7462--7478) have no GPS
+(the phone lost its fix for a minute). Rather than lose that stretch of walkway, we
+interpolated linearly in capture time between the neighbouring tagged photos, 26\m
+apart (expected error 10--15\m, about GPS noise), and flagged them \texttt{interpolated}.
+\item \textbf{Outlier repair.} The first photo of the walk was tagged 45\m
+outside the region because the GPS fix had not yet settled. We gave it the
+location of the next photo, taken at the same spot, and flagged it
+\texttt{estimated}.
+\item \textbf{Integrity.} No duplicate files (checked by hash). Images are stored
+upright (1024\,px long side); \texttt{metadata.csv} records label, provenance,
+accuracy, heading, time, group and fold. Published on Hugging Face with a dataset card.
+\end{itemize}
 
-\textbf{Anchor head.} Rather than regressing coordinates directly, we place
-$K{=}48$ anchors at the k-means centres of the training GPS points (in a local
-east/north metre frame) and predict a softmax distribution over them; the
-output is the probability-weighted mean of the anchors. This is the
-classification-over-geocells idea of PlaNet~\cite{planet} and the
-distance-smoothed labels of PIGEON~\cite{pigeon}, adapted to a campus scale
-and made continuous. The loss is
-\begin{equation*}
-\mathcal{L} = -\sum_k q_k \log p_k \;+\; \lambda\, \mathrm{SmoothL1}\big(\lVert \hat{\mathbf{x}} - \mathbf{x}\rVert\big),
-\qquad q_k \propto \exp\!\big(-\lVert \mathbf{x}-\mathbf{a}_k\rVert^2 / 2\sigma^2\big),
-\end{equation*}
-with $\sigma{=}20$\,m, $\lambda{=}0.02$, $\hat{\mathbf{x}}=\sum_k p_k \mathbf{a}_k$.
-The anchors are a registered buffer, so they ship inside \texttt{model.pth}.
-
-\textbf{Augmentation.} Our photos come from one overcast afternoon, while the
-hidden test set deliberately contains distribution shifts. ``Strong''
-augmentation adds random resized crops (scale 0.5--1), $\pm 8^\circ$ affine,
-perspective, colour jitter, grayscale, a low-light transform (gamma, gain
-0.25--0.7, cool tint, sensor noise), blur and random erasing. We avoid
-horizontal flips because they mirror the street layout.
-
-\textbf{Training.} AdamW (backbone lr $10^{-4}$, head $10^{-3}$, weight decay
-0.05), cosine schedule with one warm-up epoch, 30 epochs, batch 32, bf16,
-$\approx$4\,s per epoch on an RTX 4050 laptop GPU. Images are squashed to
-$224\times224$ exactly as at test time.
-
-%==========================================================
-\section{Evaluation}
-\textbf{Protocol.} Metric: mean Haversine distance (also median and 90th
-percentile). Every configuration is run through the same 5-fold
-location-grouped cross-validation; we choose by CV mean, then retrain the
-chosen configuration on all 703 photos for the leaderboard.
-
-\begin{table}[h]\centering\small
-\begin{tabular}{lrrr}\toprule
-Model (5-fold location-grouped CV) & Mean (m) & Median (m) & p90 (m) \\\midrule
-Predict mean training location & 86.1 & 86.0 & -- \\
-Course baseline checkpoint (sideways, as on the leaderboard) & 96.3 & 82.1 & -- \\
-ResNet-18 regression, no aug, upright, 30 epochs & 56.4 & 51.7 & 100.1 \\
-ConvNeXt-T regression, strong aug & 39.2 & 33.7 & 73.2 \\
-ConvNeXt-T anchors, no aug & 36.9 & 30.2 & 70.1 \\
-\textbf{ConvNeXt-T anchors, strong aug (final)} & \textbf{34.4} & \textbf{27.7} & \textbf{63.4} \\\midrule
-Final config., \emph{random} photo-level split (leaks location) & 15.4 & 11.8 & 27.4 \\\bottomrule
+\begin{table}[t]\centering\small
+\begin{tabular}{ll@{\qquad}ll}\toprule
+Photos & 703 (no duplicates) & Label source & 685 EXIF, 17 interpolated, 1 estimated \\
+Distinct spots / groups & $\approx$400 / 41 (25\m linkage) & Phone GPS accuracy & median 14\m; 16 photos $>$20\m \\
+CV folds (photos) & 140 / 141 / 141 / 140 / 141 & Conditions & one overcast December afternoon \\\bottomrule
 \end{tabular}
-\caption{All rows except the last hold out whole location groups.}\label{tab:ablation}
+\caption{Final dataset.}\label{tab:data}
 \end{table}
 
-\textbf{Results.} Each design step helps on held-out locations
-(Table~\ref{tab:ablation}, Figure~\ref{fig:ablation}). Fixing orientation and
-training properly takes ResNet-18 from 96.3 to 56.4\,m. A stronger backbone
-(ConvNeXt-T) is the largest single gain (to 39.2\,m with regression). The
-anchor head beats direct regression (36.9\,m even without augmentation), and
-strong augmentation brings the mean to 34.4\,m with a median of 27.7\,m.
-Errors are consistent across folds (29.6--40.9\,m). The last row shows why the
-split matters: a random photo-level split reports 15.4\,m for the same model,
-an optimism of more than $2\times$, because nearly identical views of the same
-spot land on both sides of the split. The error map (Figure~\ref{fig:coverage})
-shows the largest errors at isolated spots and building corners that look
-alike from several walkways.
+\textbf{Splitting and leakage.} Photos taken at one spot are near-duplicates, so a
+random split puts almost identical images on both sides and measures
+\emph{memorisation of spots}, not generalisation to unseen test photos. We cluster
+photos by complete linkage (every pair within 25\m; 41 groups) and assign whole
+groups to 5 count-balanced, seeded folds: \emph{grouped $k$-fold} CV, the standard
+remedy for non-i.i.d.\ samples. All results are on held-out \emph{locations}.
 
-\begin{figure}[h]\centering
-\includegraphics[width=0.75\linewidth]{../figures/ablation.png}
-\caption{Ablation, mean error on held-out locations.}\label{fig:ablation}
+\textbf{Dataset quality check} (handout \S3.1.1). The baseline model class
+(ResNet-18 regression) retrained on our photos reaches 56.4\m under grouped CV versus
+86.1\m for the mean predictor, a non-trivial 35\% gain.
+
+\begin{figure}[t]\centering
+\includegraphics[width=0.32\linewidth]{coverage_map.png}\qquad
+\includegraphics[width=0.32\linewidth]{error_map.png}
+\caption{Left: the 703 photos coloured by CV fold (circles mark interpolated or
+estimated labels). Right: held-out error of the final configuration at each
+photo. Large errors concentrate at sparsely covered spots and at building
+corners that look alike from several walkways.}\label{fig:maps}
 \end{figure}
 
-\textbf{Independent check.} The course's 10 starter photos were taken by
-course staff, in an earlier season, and never used for our training. Run
-through the course evaluator, our final model scores 42.8\,m (median 26\,m)
-against 49.3\,m for the course baseline, which may have been trained on them.
-One photo dominates our mean (160\,m): leafy trees and a temporary
-construction fence that do not exist in our December photos, a seasonal and
-construction shift that our single-session data cannot cover.
+\subsection{Model Design}
+\textbf{Diagnosing the baseline.} On our photos the baseline checkpoint scores
+96.3\m, \emph{worse} than predicting the mean (86.1\m): two epochs of MSE regression
+on sideways images leave it under-trained. We then changed one factor at a time,
+keeping a change only if it lowered grouped-CV error (Table~\ref{tab:ablation}).
 
-\textbf{Leaderboard.} \todo{score} on the 120 hidden photos (baseline 63.41\,m).
-Inference takes 42\,ms per image on CPU (about 5\,s for 120 photos, limit 7 minutes);
-the float16 checkpoint is 56\,MB.
+\textbf{Transfer learning and backbone.} With 703 images, training from scratch
+would overfit, so we fine-tune ImageNet-pretrained backbones end to end: pretrained
+features already encode facades, windows, trees and signage. Besides the baseline's
+ResNet-18 we chose ConvNeXt-Tiny~\cite{convnext} (28M parameters), a modern
+convolutional network with large depthwise kernels and LayerNorm, strong ImageNet
+transfer, and a CPU cost of about 35\,ms per image. With the same regression head,
+the change of backbone lowered error from 56.4 to 39.2\m, the largest single gain.
+
+\textbf{From regression to classification over anchors.} A regressor trained with
+an $L_2$-type loss estimates the conditional mean $\mathbb{E}[y\mid x]$. For an
+ambiguous view, such as a brick wall that exists on two walkways, the conditional
+distribution $p(y\mid x)$ is \emph{multimodal}, and its mean lies between the modes,
+often on no walkway at all. Our regression model shows this shrinkage clearly:
+its predictions lie on average at only 77\% of the true distance from the campus
+centre, and its error correlates with distance from the centre ($r{=}0.36$).
+Following PlaNet's geocell classification~\cite{planet} and PIGEON's
+distance-smoothed labels~\cite{pigeon}, we place $K{=}48$ anchors $\mathbf{a}_k$ at
+the $k$-means centres of the training locations, expressed in a local east/north
+metre frame, and predict a softmax $p=\mathrm{softmax}(W\phi(x)/\tau)$ with a
+learned temperature $\tau$. The output is the expected location
+$\hat{\mathbf{x}}=\sum_k p_k\mathbf{a}_k$, and we train with
+\begin{equation*}
+\mathcal{L}(x,\mathbf{x}) = -\sum_{k=1}^{K} q_k \log p_k \;+\; \lambda\,\mathrm{SmoothL1}\!\left(\lVert \hat{\mathbf{x}}-\mathbf{x}\rVert_2\right),
+\qquad q_k = \frac{\exp(-\lVert \mathbf{x}-\mathbf{a}_k\rVert^2/2\sigma^2)}{\sum_j \exp(-\lVert \mathbf{x}-\mathbf{a}_j\rVert^2/2\sigma^2)}.
+\end{equation*}
+The soft targets $q$ ($\sigma{=}20$\m, about GPS noise) are label smoothing in
+space, so the loss is not over-confident on noisy labels; cross-entropy learns a
+calibrated, possibly multimodal belief; the small distance term ($\lambda{=}0.02$)
+aligns the continuous readout with the metric. Unlike the hard cells of PlaNet and
+PIGEON, which would quantise answers to tens of metres at campus scale, the readout
+is continuous. The anchor head reduces the pull toward the centre (radius ratio
+$0.77\rightarrow0.86$, error--radius correlation $0.36\rightarrow0.22$) and beats
+regression (Table~\ref{tab:ablation}). Anchors are a registered buffer inside
+\texttt{model.pth}; at inference \texttt{preprocess.py} keeps every CSV row in order
+(an unreadable file becomes a grey frame), applies the EXIF rotation and resizes to
+$224\times224$, and \texttt{predict} returns $\hat{\mathbf{x}}$ in raw degrees.
+
+\textbf{Augmentation as an invariance prior.} Augmentation encodes the invariances
+expected at test time and regularises a high-variance model. Our ``strong'' pipeline uses random resized crops (scale 0.5--1:
+zoom and framing), $\pm8^\circ$ rotation and perspective (hand tilt), colour jitter
+and random grayscale (white balance, weather), Gaussian blur (motion, focus),
+random erasing (pedestrians and cars occluding the view), and a custom
+\emph{LowLight} transform (gamma 1.3--2.2, gain 0.25--0.7, cool colour cast and
+Gaussian sensor noise) that turns daytime photos into synthetic dusk and night.
+We exclude horizontal flips: a flipped cat is still a cat, but a mirrored street
+is a \emph{different place}, so flips would inject label noise.
+
+\textbf{Optimisation.} AdamW~\cite{adamw} with decoupled weight decay 0.05 and
+\emph{discriminative learning rates} ($10^{-4}$ for the pretrained backbone,
+$10^{-3}$ for the randomly initialised head), so that large early gradients from
+the new head do not destroy pretrained features. Training uses one warm-up epoch
+followed by cosine decay over 30 epochs, batch 32, bf16 mixed precision and
+gradient-norm clipping at 2. Images are squashed to $224\times224$ exactly as in
+\texttt{preprocess.py}. Head hyperparameters come from physical scales ($\sigma$ =
+GPS noise; $K{=}48$ spaces anchors a few tens of metres apart along the walkways);
+nothing was tuned on the starter photos or the leaderboard. The float16 checkpoint
+(56\,MB) passes the official \texttt{eval\_project\_a.py}; all 120 leaderboard photos
+take 4.1\,s of the 7-minute budget.
+
+\subsection{Evaluation and Model Performance}
+\textbf{Metrics and protocol.} We report mean Haversine error (the leaderboard
+metric), median (robust to rare catastrophic misses) and 90th percentile (tail risk),
+with identical folds and seeds for every configuration. We select by CV mean, then
+\emph{refit} on all 703 photos, since more data helps (\S3.2). Per-fold means of the
+final configuration are 35.4, 29.6, 29.7, 36.7, 40.9\m (s.d.\ 4.8\m, standard error
+about 2\m), so differences of a few metres should be read with that uncertainty.
+
+\begin{table}[t]\centering\small
+\begin{tabular}{lrrr}\toprule
+Model (5-fold location-grouped CV, 703 photos) & Mean (m) & Median (m) & p90 (m) \\\midrule
+Predict mean training location (trivial) & 86.1 & 86.0 & -- \\
+Course baseline checkpoint (sideways input, as on the leaderboard) & 96.3 & 82.1 & -- \\
+ResNet-18 regression, upright, no augmentation, 30 epochs & 56.4 & 51.7 & 100.1 \\
+ConvNeXt-T regression, strong augmentation & 39.2 & 33.7 & 73.2 \\
+ConvNeXt-T anchors, no augmentation & 36.9 & 30.2 & 70.1 \\
+\textbf{ConvNeXt-T anchors, strong augmentation (final)} & \textbf{34.4} & \textbf{27.7} & \textbf{63.4} \\\midrule
+Final configuration, \emph{random} photo-level split (leaks location) & 15.4 & 11.8 & 27.4 \\\bottomrule
+\end{tabular}
+\caption{Ablation. Each row changes one design decision; all but the last row hold out whole locations.}\label{tab:ablation}
+\end{table}
+
+\textbf{Results.} Every design step reduces held-out error
+(Table~\ref{tab:ablation}). Training the baseline architecture properly on correctly
+oriented images closes most of the gap to a usable model (96.3 $\rightarrow$
+56.4\m). The stronger backbone is the largest gain (56.4 $\rightarrow$ 39.2\m).
+The anchor head beats regression by 2.3\m even without augmentation. Strong
+augmentation adds a further 2.5\m together with large robustness gains (\S3.1). The
+final model places 44\% of held-out photos within 25\m, 83\% within 50\m, and only
+3\% beyond 100\m.
+
+\textbf{Leakage.} A random split reports 15.4\m for the same model, more than $2\times$ too optimistic.
+
+\textbf{Error analysis.} (1)~\emph{Coverage}: error rises by 60\% for photos more than 20\m from any
+training photo (\S3.2). (2)~\emph{Label noise}: photos whose phone-reported accuracy is worse than
+20\m have 47.8\m error against about 32\m otherwise. The 17 interpolated photos
+average 71\m, partly because they lie on a sparsely covered stretch. GPS noise of
+about 14\m puts a floor under any error we can measure. (3)~\emph{Perceptual
+aliasing}: the worst location groups (60--70\m) are walkway intersections and
+brick corners that look alike from several streets (Fig.~\ref{fig:maps},
+Fig.~\ref{fig:examples}).
+
+\begin{figure}[t]\centering
+\includegraphics[width=0.86\linewidth,trim=0 40 0 0,clip]{examples.jpg}
+\caption{Held-out predictions of the final configuration, ordered by error.
+Distinctive views (a glass atrium, a street with a lamp post) are located to within
+8--12\m, while generic brick walls and look-alike sidewalks produce the largest errors.}
+\label{fig:examples}
+\end{figure}
+
+\textbf{Independent check and leaderboard.} The course's 10 starter photos (taken by
+staff in an earlier season, never used for training or tuning) give 42.8\m (median
+26\m) through the official evaluator, against 49.3\m for the baseline; one leafy,
+pre-construction view accounts for a 160\m miss, a seasonal shift our December data
+cannot cover. On the hidden set the refit model scores \textbf{38.29\m} (baseline
+63.41\m), between our offline estimates (34.4 and 42.8\m). Grouped CV was an honest,
+slightly optimistic estimator; the random split would have been off by 23\m.
 
 %==========================================================
-\section{Exploratory Component: Robustness to Distribution Shift}
-\textbf{Question.} The hidden test set ``tries to test robustness against
-distribution shifts''. All our photos share one afternoon's light. How much
-does accuracy drop under realistic shifts, and does targeted augmentation recover it?
+\section{Exploratory Components}
+\subsection{Analysis + Technique: Robustness to Distribution Shift}
+\textbf{Question and hypothesis.} The hidden set ``tries to test robustness against
+distribution shifts'', yet all our photos share one afternoon's light. How large is
+the penalty for realistic covariate shift, and does physically motivated augmentation
+recover it? In particular, can \emph{synthetic} night stand in for night photos we
+could not take? We hypothesised that a non-augmented model relies on fine texture and
+mid-tone colour and is therefore fragile to darkness and defocus.
 
-\textbf{Method.} After training on four folds we re-evaluate the held-out fold
-under eight deterministic transformations (Figure~\ref{fig:robust}, top):
-none, dusk (gamma 1.4, gain 0.45), night (gamma 2, gain 0.22, noise), Gaussian
-blur ($\sigma{=}3$), $10^\circ$ tilt, fog (45\% haze), a 30\% occluder in the
-lower centre (a person or car), and a 70\% centre crop (zoom). We compare the
-model trained without augmentation to the strong-augmentation model.
+\textbf{Experimental design.} After training on four folds we evaluate the held-out
+fold under eight deterministic transforms (Fig.~\ref{fig:robust}): clean; dusk
+(gamma 1.4, gain 0.45); night (gamma 2, gain 0.22, noise); Gaussian blur ($\sigma{=}3$);
+$10^\circ$ tilt; fog (45\% haze); a 30\% occluder in the lower centre (a pedestrian or
+car); and a 70\% centre crop (zoom). Test transforms are fixed while training augmentations
+are random, so this measures generalisation, not recall of a filter.
 
-\begin{figure}[h]\centering
-\includegraphics[width=\linewidth]{../figures/perturbations.jpg}\\[2pt]
-\includegraphics[width=0.8\linewidth]{../figures/robustness.png}
-\caption{Top: the eight evaluation conditions. Bottom: held-out mean error per condition.}
+\begin{figure}[t]\centering
+\includegraphics[width=0.8\linewidth]{perturbations.jpg}
+\caption{The eight evaluation conditions applied to one held-out photo: clean, dusk, night, blur, tilt, fog, occlusion, zoom.}
 \label{fig:robust}
 \end{figure}
 
-\textbf{Findings.} Without augmentation the model is brittle exactly where
-the test set is likely to differ from our data: night images (66.4\,m) and
-blur (62.0\,m) nearly double the clean error (36.9\,m), while dusk, fog,
-occlusion, tilt and zoom cost 2--6\,m. With strong augmentation the night
-and blur errors fall to 43.5 and 43.1\,m (about $-30\%$), every other condition
-stays within 2.5\,m of clean, and clean accuracy also improves (34.4\,m), so
-robustness was not bought with accuracy. The remaining night gap (9\,m) is
-what synthetic darkening cannot teach: real night photos have point light
-sources, glare and lit windows. Real photos taken at night or in other
-seasons are the clear next data to collect, and the starter-photo check
-above (a 160\,m miss on a leafy, pre-construction view) points the same way.
+\begin{table}[t]\centering\small
+\begin{tabular}{lrrrrrrrr}\toprule
+Held-out mean error (m) & clean & dusk & night & blur & tilt & fog & occlusion & zoom \\\midrule
+No augmentation & 36.9 & 39.9 & 66.4 & 62.0 & 42.5 & 39.2 & 41.3 & 41.0 \\
+Strong augmentation (ours) & \textbf{34.4} & \textbf{34.9} & \textbf{43.5} & \textbf{43.1} & \textbf{36.2} & \textbf{34.9} & \textbf{36.2} & \textbf{36.9} \\\bottomrule
+\end{tabular}
+\caption{Robustness on held-out locations (5-fold grouped CV).}\label{tab:robust}
+\end{table}
 
-\textbf{Limitations.} One phone, one afternoon, one season; 41 location groups
-is a small number of independent places; GPS labels themselves are only
-accurate to $\approx$14\,m, which puts a floor under any error we can measure.
+\textbf{Findings.} The hypothesis holds (Table~\ref{tab:robust}). Without
+augmentation, night (66.4\m) and blur (62.0\m) nearly double the clean error. With
+strong augmentation they fall by about 30\% (43.5 and 43.1\m), every other condition
+stays within 2.5\m of clean, and clean accuracy \emph{also} improves: robustness came
+without an accuracy trade-off, consistent with augmentation acting as a regulariser.
+Synthetic night recovers most of the night penalty, but a 9\m gap remains, because a
+global gamma/gain transform cannot create point lights, glare or lit windows. It is a
+cheap partial substitute; real night photos are the most valuable data to add next.
+
+\subsection{Analysis: How Does Error Scale with Data?}
+\textbf{Question and method.} The course notes that data is the biggest factor, and
+top leaderboard entries are under 10\m. We separate the \emph{amount} of data from its
+\emph{spatial coverage}: we retrain the final configuration on a random 25\% and 50\%
+of each fold's training photos (epochs scaled by $1/\text{fraction}$, so compute is
+equal) on the same held-out folds, and bin out-of-fold errors by distance to the
+nearest training photo.
+
+\begin{figure}[!h]\centering
+\includegraphics[width=0.6\linewidth]{learning_curve.png}
+\caption{Left: held-out error vs.\ number of training photos per fold (equal compute).
+Right: held-out error vs.\ distance from each photo to its nearest training photo.}\label{fig:lc}
+\end{figure}
+
+\textbf{Findings.} Error falls steadily with data: 54.3\m with 25\% of the training photos, 45.6\m with 50\% and 34.4\m with 100\% (medians 42.2, 35.0, 27.7\m). Each doubling removes 9--11\m, and the second doubling helps \emph{more} than the first, so the curve shows no sign of saturating at 703 photos. The fold range also narrows. Spatially, photos within 10\m of a training photo average 30.6\m, while those 20--40\m away average 49.9\m (Fig.~\ref{fig:lc}). The model is limited by data and coverage, not
+capacity. This also explains the leaderboard spread: single-digit-metre teams likely have
+much denser coverage, the regime of our random-split experiment (15.4\m). More photos at
+sparse spots and in other lighting would help more than a larger network.
+
+\textbf{Limitations.} One phone, afternoon and season; 41 independent groups (CV
+standard error about 2\m); GPS labels accurate to about 14\m; synthetic shifts are
+proxies for, not samples of, the real test conditions.
 
 %==========================================================
 \section{Team Contributions}
 \begin{itemize}
-\item \todo{Member 1}: \todo{contributions}
-\item \todo{Member 2}: \todo{contributions}
-\item \todo{Member 3}: \todo{contributions}
+\item \textbf{Ryan Tanenholz}: collected all 703 photos on the test-region walk; led EXIF label extraction and cleaning (orientation fix, GPS interpolation, location grouping and folds) and the Hugging Face dataset; designed the lighting and occlusion augmentations from field conditions.
+\item \textbf{Kevin Xue}: backbone selection and transfer-learning setup (ConvNeXt-Tiny, discriminative learning rates, schedule), the training pipeline, and the robustness and data-scaling studies.
+\item \textbf{Jack Ke}: anchor-head design and loss, the grouped-CV evaluation protocol and ablation study, error analysis, and leaderboard submissions. All three members iterated on the model design together and co-wrote the report and video.
 \end{itemize}
 
-\begin{thebibliography}{9}\small
-\bibitem{convnext} Z.~Liu et al. A ConvNet for the 2020s. CVPR 2022.
+\begin{thebibliography}{9}\small\setlength{\itemsep}{0pt}
+\bibitem{convnext} Z.~Liu, H.~Mao, C.-Y.~Wu, C.~Feichtenhofer, T.~Darrell, S.~Xie. A ConvNet for the 2020s. CVPR 2022.
 \bibitem{planet} T.~Weyand, I.~Kostrikov, J.~Philbin. PlaNet: Photo Geolocation with Convolutional Neural Networks. ECCV 2016.
 \bibitem{pigeon} L.~Haas, M.~Skreta, S.~Alberti, C.~Finn. PIGEON: Predicting Image Geolocations. CVPR 2024.
-\bibitem{tv} TorchVision maintainers. TorchVision: PyTorch's Computer Vision library. 2016--.
+\bibitem{adamw} I.~Loshchilov, F.~Hutter. Decoupled Weight Decay Regularization. ICLR 2019.
 \end{thebibliography}
 \end{document}
