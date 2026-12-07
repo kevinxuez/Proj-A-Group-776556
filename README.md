@@ -5,7 +5,7 @@ taken, as `[latitude, longitude]`. Leaderboard metric: mean Haversine
 distance in metres (course baseline: **63.41 m**).
 
 **Results:** see [`results/ablation_table.md`](results/ablation_table.md) and the report in [`report/`](report/).
-
+**SlideShow:** https://docs.google.com/presentation/d/1lx1WtcAOvX69CMvZnOnXUJPpGPCQBlD7-hjO73uwnGk/edit?usp=sharing
 ## Repository layout
 
 | Path | What it is |
